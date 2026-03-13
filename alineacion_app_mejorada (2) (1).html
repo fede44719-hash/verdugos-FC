@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Verdugos FC</title>
+
+<!-- PWA -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#070707">
+<link rel="apple-touch-icon" href="icon-192.png">
+
+<style>
+:root{
+--bg:#070707;
+--panel:#111;
+--accent:#8b0000;
+--text:#ffffff;
+--line:rgba(255,255,255,0.65);
+--jersey:#000000;
+}
+
+*{box-sizing:border-box}
+
+body{
+margin:0;
+font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;
+background:var(--bg);
+color:var(--text);
+display:flex;
+flex-direction:column;
+height:100vh;
+overflow:hidden;
+}
+
+header{
+text-align:center;
+padding:10px;
+background:linear-gradient(180deg,#1a1a1a,#050505);
+border-bottom:2px solid #222;
+display:flex;
+align-items:center;
+justify-content:center;
+gap:10px;
+}
+
+header img{width:34px;height:34px;display:none}
+
+header h1{margin:0;font-size:1.4rem;letter-spacing:2px}
+
+.pitch-area{
+flex:1;
+position:relative;
+margin:8px auto;
+width:95%;
+max-width:460px;
+
+background:repeating-linear-gradient(90deg,#3c8c3c 0,#3c8c3c 40px,#348234 40px,#348234 80px);
+
+border:3px solid white;
+border-radius:12px;
+overflow:hidden;
+}
+
+.pitch-line{position:absolute;border:2px solid var(--line)}
+.center-line{top:50%;width:100%}
+.center-circle{top:50%;left:50%;transform:translate(-50%,-50%);width:90px;height:90px;border-radius:50%}
+.area-top{top:0;left:25%;width:50%;height:70px;border-top:none}
+.area-bot{bottom:0;left:25%;width:50%;height:70px;border-bottom:none}
+
+/* tactical drawing */
+#drawLayer{
+position:absolute;
+inset:0;
+pointer-events:none;
+}
+
+.drawing{
+pointer-events:auto;
+cursor:crosshair;
+}
+
+.tactical-line{position:absolute;width:100%;height:2px;background:rgba(255,255,255,.35);display:none}
+#line-def{top:70%}
+#line-mid{top:50%}
+#line-att{top:30%}
+
+.player{
+position:absolute;
+transform:translate(-50%,-50%);
+display:flex;
+flex-direction:column;
+align-items:center;
+cursor:grab;
+user-select:none;
+}
+
+.jersey{position:relative;width:48px;height:48px}
+
+.jersey svg{width:100%;height:100%;fill:var(--jersey);stroke:#333;stroke-width:2;filter:drop-shadow(0 4px 6px rgba(0,0,0,.7))}
+
+.num{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:700;font-size:15px;color:#fff}
+
+.name-tag{margin-top:6px;font-size:.7rem;padding:2px 6px;background:rgba(0,0,0,.75);border-radius:4px;border:1px solid #444;min-width:42px;text-align:center}
+
+.bench{background:var(--panel);border-top:3px solid var(--accent);padding:10px}
+.bench-list{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+
+.sub{background:#222;padding:8px 12px;border-radius:6px;border:1px solid #333;font-size:.85rem;cursor:grab;display:flex;gap:5px}
+
+.controls{display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;padding:10px;background:#000}
+
+button{background:#222;color:white;border:1px solid #444;padding:6px 10px;border-radius:6px;cursor:pointer}
+button:hover{background:#333}
+
+.tools{display:flex;gap:6px;align-items:center}
+
+input[type=color]{height:28px;width:40px;border:none;background:none}
+
+</style>
+</head>
+
+<body>
+
+<header>
+<img id="crest">
+<h1 contenteditable="true">VERDUGOS FC</h1>
+</header>
+
+<div id="pitch" class="pitch-area">
+
+<div class="pitch-line center-line"></div>
+<div class="pitch-line center-circle"></div>
+<div class="pitch-line area-top"></div>
+<div class="pitch-line area-bot"></div>
+
+<div id="line-def" class="tactical-line"></div>
+<div id="line-mid" class="tactical-line"></div>
+<div id="line-att" class="tactical-line"></div>
+
+<canvas id="drawLayer"></canvas>
+
+</div>
+
+<div class="bench">
+<div id="bench" class="bench-list"></div>
+</div>
+
+<div class="controls">
+
+<div class="tools">
+<button onclick="resetApp()">Reiniciar</button>
+<button onclick="toggleLines()">Líneas</button>
+<button onclick="toggleDraw()">Pizarra</button>
+<button onclick="clearBoard()">Borrar</button>
+</div>
+
+<div class="tools">
+<span style="font-size:.8rem">Color</span>
+<input type="color" id="colorPicker">
+<input type="file" id="crestUpload" accept="image/*" style="width:120px;font-size:.7rem">
+</div>
+
+<span id="date" contenteditable="true" style="font-size:.8rem;color:#777">04/13/2026</span>
+
+</div>
+
+<script>
+
+const pitch=document.getElementById("pitch")
+const bench=document.getElementById("bench")
+const canvas=document.getElementById("drawLayer")
+const ctx=canvas.getContext("2d")
+
+const colorPicker=document.getElementById("colorPicker")
+const crestUpload=document.getElementById("crestUpload")
+const crest=document.getElementById("crest")
+
+const tacticalLines=[
+ document.getElementById("line-def"),
+ document.getElementById("line-mid"),
+ document.getElementById("line-att")
+]
+
+let drawing=false
+let drawMode=false
+
+function resizeCanvas(){
+canvas.width=pitch.clientWidth
+canvas.height=pitch.clientHeight
+}
+
+resizeCanvas()
+window.addEventListener("resize",resizeCanvas)
+
+canvas.addEventListener("pointerdown",e=>{
+if(!drawMode)return
+
+drawing=true
+ctx.beginPath()
+ctx.moveTo(e.offsetX,e.offsetY)
+})
+
+canvas.addEventListener("pointermove",e=>{
+if(!drawing||!drawMode)return
+
+ctx.lineWidth=4
+ctx.strokeStyle="yellow"
+ctx.lineCap="round"
+
+ctx.lineTo(e.offsetX,e.offsetY)
+ctx.stroke()
+})
+
+canvas.addEventListener("pointerup",()=>drawing=false)
+
+function toggleDraw(){
+
+drawMode=!drawMode
+
+if(drawMode){
+canvas.classList.add("drawing")
+canvas.style.pointerEvents="auto"
+}else{
+canvas.classList.remove("drawing")
+canvas.style.pointerEvents="none"
+}
+
+}
+
+function clearBoard(){
+ctx.clearRect(0,0,canvas.width,canvas.height)
+}
+
+const defaultPlayers=[
+{name:"Guillem",num:"1",active:true,x:50,y:90},
+{name:"Sebe",num:"2",active:true,x:30,y:65},
+{name:"Miguel",num:"8",active:true,x:70,y:65},
+{name:"Marc",num:"11",active:true,x:50,y:50},
+{name:"Fede",num:"10",active:true,x:20,y:35},
+{name:"Aitor",num:"18",active:true,x:80,y:35},
+{name:"Puig",num:"7",active:true,x:50,y:15},
+{name:"Reque",num:"20",active:false},
+{name:"Alex",num:"17",active:false},
+{name:"Ferran",num:"04",active:false},
+{name:"Josep",num:"09",active:false}
+]
+
+let players=JSON.parse(localStorage.getItem("vfc_players"))||defaultPlayers
+
+function save(){localStorage.setItem("vfc_players",JSON.stringify(players))}
+
+function jerseySVG(){return `<svg viewBox="0 0 64 64"><path d="M20 6 L12 12 L6 10 L2 22 L10 26 L10 54 L54 54 L54 26 L62 22 L58 10 L52 12 L44 6 Z"/></svg>`}
+
+function init(){
+
+pitch.querySelectorAll(".player").forEach(p=>p.remove())
+bench.innerHTML=""
+
+players.forEach((p,i)=>{
+if(p.active) createPlayer(p,i)
+else createBench(p,i)
+})
+
+}
+
+function createPlayer(p,i){
+
+const el=document.createElement("div")
+el.className="player"
+
+el.style.left=p.x+"%"
+el.style.top=p.y+"%"
+
+el.innerHTML=`
+<div class="jersey">${jerseySVG()}<div class="num">${p.num}</div></div>
+<div class="name-tag" contenteditable="true">${p.name}</div>
+`
+
+pitch.appendChild(el)
+
+el.querySelector(".name-tag").onblur=e=>{
+players[i].name=e.target.innerText
+save()
+}
+
+addDrag(el,i)
+
+}
+
+function createBench(p,i){
+
+const card=document.createElement("div")
+card.className="sub"
+
+card.innerHTML=`${p.name} <b>#${p.num}</b>`
+
+bench.appendChild(card)
+
+addBenchDrag(card,i)
+
+}
+
+function addDrag(el,i){
+
+let dragging=false
+
+el.addEventListener("pointerdown",e=>{
+if(drawMode)return
+if(e.target.contentEditable==="true")return
+
+dragging=true
+el.setPointerCapture(e.pointerId)
+})
+
+el.addEventListener("pointermove",e=>{
+
+if(!dragging)return
+
+const rect=pitch.getBoundingClientRect()
+
+let x=((e.clientX-rect.left)/rect.width)*100
+let y=((e.clientY-rect.top)/rect.height)*100
+
+x=Math.max(0,Math.min(100,x))
+y=Math.max(0,Math.min(100,y))
+
+el.style.left=x+"%"
+el.style.top=y+"%"
+
+})
+
+el.addEventListener("pointerup",e=>{
+
+const rect=pitch.getBoundingClientRect()
+
+if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom){
+players[i].active=false
+}
+else{
+players[i].x=parseFloat(el.style.left)
+players[i].y=parseFloat(el.style.top)
+}
+
+save()
+init()
+
+dragging=false
+
+})
+
+}
+
+function addBenchDrag(card,i){
+
+card.addEventListener("pointerdown",e=>{
+
+const move=ev=>{
+card.style.position="fixed"
+card.style.left=ev.clientX-30+"px"
+card.style.top=ev.clientY-20+"px"
+card.style.zIndex=1000
+}
+
+const up=ev=>{
+
+document.removeEventListener("pointermove",move)
+
+const rect=pitch.getBoundingClientRect()
+
+if(ev.clientX>rect.left&&ev.clientX<rect.right&&ev.clientY>rect.top&&ev.clientY<rect.bottom){
+
+players[i].active=true
+
+players[i].x=((ev.clientX-rect.left)/rect.width)*100
+players[i].y=((ev.clientY-rect.top)/rect.height)*100
+
+save()
+init()
+
+}else{
+card.style.position="static"
+}
+
+}
+
+
+document.addEventListener("pointermove",move)
+
+document.addEventListener("pointerup",up,{once:true})
+
+})
+
+}
+
+function toggleLines(){
+
+tacticalLines.forEach(line=>{
+line.style.display=line.style.display==='block'?'none':'block'
+})
+
+}
+
+colorPicker.addEventListener("input",e=>{
+ document.documentElement.style.setProperty("--jersey",e.target.value)
+})
+
+crestUpload.addEventListener("change",e=>{
+const file=e.target.files[0]
+if(!file)return
+const reader=new FileReader()
+reader.onload=function(ev){
+crest.src=ev.target.result
+crest.style.display="block"
+}
+reader.readAsDataURL(file)
+})
+
+function resetApp(){
+
+if(confirm("¿Reiniciar posiciones?")){
+localStorage.removeItem("vfc_players")
+players=defaultPlayers
+init()
+}
+
+}
+
+init()
+
+/* PWA service worker */
+if("serviceWorker" in navigator){
+ navigator.serviceWorker.register("sw.js")
+}
+
+</script>
+
+</body>
+</html>
